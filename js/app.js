@@ -13,7 +13,21 @@ const shuffle = (arr) => { const a = [...arr]; for (let i = a.length - 1; i > 0;
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 const letters = 'ABCDEFGH';
-const normalize = (s) => s.toLowerCase().trim().replace(/\s+/g, ' ').replace(/[.,!?;:]+$/, '');
+// Porównanie odpowiedzi: Unicode NFC (iOS/macOS potrafią wysłać „ó” jako o + znak łączący),
+// wielkość liter bez znaczenia, niewidoczne znaki i interpunkcja na brzegach ignorowane.
+const normalize = (s) => s
+  .normalize('NFC')
+  .replace(/[\u200B-\u200D\u2060\uFEFF]/g, '')
+  .replace(/[\s\u00A0]+/g, ' ')
+  .toLocaleLowerCase('pl')
+  .trim()
+  .replace(/^[\s.,!?;:"'„”“«»()-]+|[\s.,!?;:"'„”“«»()-]+$/g, '');
+const editDistance = (a, b) => {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+};
 const stripPl = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l');
 const words = (t) => (t.trim().match(/\S+/g) || []).length;
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -131,7 +145,7 @@ function runGrammar(items, label) {
         <div class="tag">${esc(grammarTopics[it.topic])}</div>
         <p class="question">${sentence(it)}</p>
         ${isInput
-          ? `<form id="g-form" class="inline-form"><input id="g-input" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Wpisz odpowiedź…" /><button class="btn primary">Sprawdź</button></form>
+          ? `<form id="g-form" class="inline-form"><input id="g-input" type="text" lang="pl" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" placeholder="Wpisz odpowiedź…" /><button class="btn primary">Sprawdź</button></form>
              <div class="pl-keys">${'ąćęłńóśźż'.split('').map((c) => `<button type="button" data-ch="${c}">${c}</button>`).join('')}</div>`
           : `<div class="options">${shuffle(it.options).map((o) => `<button class="option" data-v="${esc(o)}">${esc(o)}</button>`).join('')}</div>`}
         <div id="g-feedback"></div>
@@ -159,9 +173,11 @@ function runGrammar(items, label) {
         if (!v) return;
         const ok = it.answers.some((a) => normalize(a) === v);
         const almost = !ok && it.answers.some((a) => stripPl(normalize(a)) === stripPl(v));
+        const typo = !ok && !almost && it.answers.some((a) => editDistance(normalize(a), v) === 1);
         input.disabled = true; $('#g-form button').disabled = true;
         input.classList.add(ok ? 'right' : 'wrong');
-        feedback(ok, almost ? 'Prawie! Sprawdź polskie znaki.' : '');
+        const yours = ok ? '' : `Twoja odpowiedź: <b>${esc(input.value.trim())}</b>.`;
+        feedback(ok, `${yours} ${almost ? 'Prawie! Sprawdź polskie znaki.' : typo ? 'Prawie! To chyba literówka – sprawdź każdą literę.' : ''}`);
       };
     } else {
       $$('.option').forEach((b) => {
@@ -364,7 +380,7 @@ function writing(id) {
         <details class="card"><summary>Przydatne zwroty</summary><ul>${ph.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></details>
       </div>
       <div class="card">
-        <textarea id="w-text" rows="14" spellcheck="false" placeholder="Zacznij pisać tutaj…">${esc(store.getDraft(t.id))}</textarea>
+        <textarea id="w-text" rows="14" lang="pl" spellcheck="false" autocorrect="off" autocapitalize="sentences" placeholder="Zacznij pisać tutaj…">${esc(store.getDraft(t.id))}</textarea>
         <div class="pl-keys">${'ąćęłńóśźż'.split('').map((c) => `<button type="button" data-ch="${c}">${c}</button>`).join('')}</div>
         <div class="row-between"><span id="w-count"></span><button class="btn primary" id="w-done">Zakończ i sprawdź</button></div>
         <div id="w-check"></div>
