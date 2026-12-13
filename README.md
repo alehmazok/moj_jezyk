@@ -26,6 +26,17 @@ Następnie otwórz <http://localhost:8000>.
 
 > Do słuchania potrzebny jest polski głos w systemie. W Chrome/Edge zwykle jest dostępny od razu; na macOS/Windows można go doinstalować w ustawieniach mowy.
 
+## Testy
+
+```bash
+npm install
+npm test                          # testy jednostkowe (node:test)
+npx playwright install chromium   # jednorazowo
+npm run test:e2e                  # testy end-to-end (Playwright)
+```
+
+Testy uruchamiają się automatycznie w GitHub Actions przy każdym PR i przed publikacją strony.
+
 ## Publikacja na GitHub Pages
 
 1. W repozytorium: **Settings → Pages → Build and deployment → Source: GitHub Actions**.

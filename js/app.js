@@ -1,4 +1,5 @@
 import { store } from './storage.js';
+import { esc, shuffle, pct, words, fmtTime, checkInput, scoreQuestions } from './logic.js';
 import { grammarChoice, grammarInput, grammarTopics } from './data/grammar.js';
 import { readingTexts } from './data/reading.js';
 import { listeningTasks } from './data/listening.js';
@@ -8,29 +9,8 @@ import { introQuestions, monologTopics, roleplays } from './data/speaking.js';
 const app = document.getElementById('app');
 
 // ---------- narzędzia ----------
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const shuffle = (arr) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 const letters = 'ABCDEFGH';
-// Porównanie odpowiedzi: Unicode NFC (iOS/macOS potrafią wysłać „ó” jako o + znak łączący),
-// wielkość liter bez znaczenia, niewidoczne znaki i interpunkcja na brzegach ignorowane.
-const normalize = (s) => s
-  .normalize('NFC')
-  .replace(/[\u200B-\u200D\u2060\uFEFF]/g, '')
-  .replace(/[\s\u00A0]+/g, ' ')
-  .toLocaleLowerCase('pl')
-  .trim()
-  .replace(/^[\s.,!?;:"'„”“«»()-]+|[\s.,!?;:"'„”“«»()-]+$/g, '');
-const editDistance = (a, b) => {
-  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
-  for (let j = 1; j <= b.length; j++) d[0][j] = j;
-  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
-  return d[a.length][b.length];
-};
-const stripPl = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l');
-const words = (t) => (t.trim().match(/\S+/g) || []).length;
-const fmtTime = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const $ = (sel, root = app) => root.querySelector(sel);
 const $$ = (sel, root = app) => [...root.querySelectorAll(sel)];
 
@@ -169,11 +149,9 @@ function runGrammar(items, label) {
       $$('.pl-keys button').forEach((b) => { b.onclick = () => { input.setRangeText(b.dataset.ch, input.selectionStart, input.selectionEnd, 'end'); input.focus(); }; });
       $('#g-form').onsubmit = (e) => {
         e.preventDefault();
-        const v = normalize(input.value);
-        if (!v) return;
-        const ok = it.answers.some((a) => normalize(a) === v);
-        const almost = !ok && it.answers.some((a) => stripPl(normalize(a)) === stripPl(v));
-        const typo = !ok && !almost && it.answers.some((a) => editDistance(normalize(a), v) === 1);
+        const res = checkInput(it.answers, input.value);
+        if (!res) return;
+        const { ok, almost, typo } = res;
         input.disabled = true; $('#g-form button').disabled = true;
         input.classList.add(ok ? 'right' : 'wrong');
         const yours = ok ? '' : `Twoja odpowiedź: <b>${esc(input.value.trim())}</b>.`;
@@ -219,19 +197,13 @@ function questionsHtml(questions) {
 }
 
 function checkQuestions(questions, section) {
-  let score = 0, missing = 0;
-  questions.forEach((q, qi) => {
-    const fs = $(`fieldset[data-qi="${qi}"]`);
-    const sel = $(`input[name="q${qi}"]:checked`, fs);
-    if (!sel) missing += 1;
-  });
+  const selected = questions.map((_, qi) => $(`input[name="q${qi}"]:checked`)?.value);
+  const { score, results, missing } = scoreQuestions(questions, selected);
   if (missing && !confirmInline(`Nie odpowiedziano na ${missing} ${missing === 1 ? 'pytanie' : 'pytania/pytań'}. Kliknij „Sprawdź” jeszcze raz, aby mimo to sprawdzić.`)) return null;
   questions.forEach((q, qi) => {
     const fs = $(`fieldset[data-qi="${qi}"]`);
-    const sel = $(`input[name="q${qi}"]:checked`, fs);
-    const ok = sel && sel.value === q.answer;
-    if (ok) score += 1;
-    store.recordAnswer(section, !!ok);
+    const ok = results[qi];
+    store.recordAnswer(section, ok);
     fs.classList.add(ok ? 'right' : 'wrong');
     $$('input', fs).forEach((inp) => { inp.disabled = true; if (inp.value === q.answer) inp.parentElement.classList.add('correct-answer'); });
     $('.q-fb', fs).textContent = ok ? '✓ Dobrze' : `✗ Poprawna odpowiedź: ${q.answer}`;
